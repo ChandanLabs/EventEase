@@ -1,30 +1,63 @@
 # EventEase
 
-EventEase is a robust, production-oriented event booking platform. It provides a secure backend API, a modern React frontend, and an intelligent AI assistant to help users discover events and manage their bookings.
+EventEase is a full-stack event booking platform with a Spring Boot backend, React frontend, and an AI assistant for event discovery and booking-related queries.
 
-## 🏗 Architecture & Tech Stack
+## Architecture & Tech Stack
 
 ### Backend
 - **Java 21 & Spring Boot 3**
-- **Spring Security & JWT**: For authentication and Role-Based Access Control (RBAC).
-- **MySQL & Spring Data JPA**: Primary data persistence.
-- **Event Service**: A separately runnable Spring Boot application on port 8082 that owns event and ticket catalog writes.
-- **Redis**: Caching layer for fast data retrieval.
-- **Kafka**: Event-driven architecture for notifications and asynchronous processing.
-- **Bucket4j**: Rate-limiting to prevent API abuse.
-- **Resilience4j**: Circuit breaker and retry mechanisms for fault tolerance (e.g., payment mock).
-- **Spring AI**: Integration with OpenAI for the intelligent EventEase Assistant.
-- **Actuator & Prometheus**: Observability and monitoring.
-- **Swagger/OpenAPI**: API documentation.
+- **Spring Security & JWT** for authentication and role-based access control (RBAC).
+- **MySQL & Spring Data JPA** for persistence.
+- **Event Service**: separately runnable Spring Boot application on port 8082 that owns event and ticket catalog writes.
+- **Redis** for caching.
+- **Kafka** for event-driven notifications and asynchronous processing.
+- **Bucket4j** for API rate limiting.
+- **Resilience4j** for circuit breaker and retry mechanisms.
+- **Spring AI** for the EventEase assistant.
+- **Actuator & Prometheus** for observability and monitoring.
+- **Swagger/OpenAPI** for API documentation.
 
 ### Frontend
-- **React 19 & React Router**: SPA architecture and routing.
-- **Vite**: Next-generation frontend tooling.
-- **Tailwind CSS v4**: Utility-first styling for a beautiful, responsive UI.
-- **Axios**: HTTP client for communicating with the backend APIs.
-- **Lucide React**: Modern iconography.
+- **React 19 & React Router**
+- **Vite**
+- **Tailwind CSS v4**
+- **Axios**
+- **Lucide React**
 
-## 🚀 Getting Started
+## Backend Performance Optimizations
+
+The project includes several code-level data-access optimizations. These changes target avoidable database work and unnecessary application-side processing. They have been implemented and covered by focused tests; performance percentages are intentionally not claimed because representative before-and-after load-test measurements have not yet been collected.
+
+### 1. Event search: reduce N+1 queries
+- Applied Spring Data JPA `@EntityGraph(attributePaths = "venue")` to the paginated event-search repository method.
+- Fetches the required to-one `venue` association with the event page instead of triggering a separate lazy-load query for each event.
+- Keeps the API response shape and pagination behavior unchanged.
+
+### 2. Hibernate batch fetching
+- Configured `spring.jpa.properties.hibernate.default_batch_fetch_size: 32`.
+- Allows Hibernate to initialize eligible lazy associations in batches, reducing repeated database round trips.
+- Relationships remain lazy; this does not make every association eager.
+
+### 3. AI knowledge retrieval: filter in the database
+- Added a repository finder, `findByEmbeddingProfile`, for the active embedding profile.
+- Retrieval now asks the database for matching knowledge chunks rather than loading every profile and filtering the full collection in application code.
+- Retains the exact Java-side profile check to preserve the previous case-sensitive matching behavior.
+
+### Existing booking safeguards
+- Booking creation and cancellation use transactional boundaries.
+- Ticket inventory reservation uses a guarded atomic database update to prevent overselling.
+- Request-key idempotency prevents duplicate booking processing.
+- Kafka booking events are published asynchronously without waiting for the send future in the request flow.
+
+### How to validate performance
+For meaningful before-and-after comparisons, use representative data and the same request workload. Compare:
+- SQL statement/query counts for paginated event search and booking history.
+- Response-time percentiles (p50/p95), throughput, and error rate under load.
+- Rows returned and retrieval time for AI knowledge searches with multiple embedding profiles.
+
+Do not interpret the optimizations above as measured percentage gains until those benchmarks have been run.
+
+## Getting Started
 
 ### Prerequisites
 - Java 21
@@ -42,9 +75,9 @@ Before starting the backend, copy `.env.example` to `.env` for Docker Compose, o
 - `REDIS_HOST`, `REDIS_PORT`: Redis connection details.
 - `KAFKA_BOOTSTRAP_SERVERS`: Kafka broker details.
 
-### Running with Docker Compose (Infrastructure)
+### Running with Docker Compose
 
-Start the complete Dockerized backend and required infrastructure (MySQL, Redis, Kafka, Zookeeper, and the Event Service) using Docker Compose:
+Start the Dockerized backend and required infrastructure (MySQL, Redis, Kafka, Zookeeper, and the Event Service):
 
 ```bash
 docker-compose up -d
@@ -67,24 +100,17 @@ Get-Content .env | ForEach-Object {
 Confirm `DB_NAME` and the database portion of `DB_URL` against the existing schema with an authorized database administrator before connecting. Both local applications default to `127.0.0.1:3306`; set the shared `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, and `JWT_SECRET` in `.env`. Do not use a MySQL root account for application access.
 
 1. Open a terminal in the root directory and import `.env` as shown above.
-2. Run the main Spring Boot application using Maven:
+2. Run the main Spring Boot application:
+
    ```bash
    mvn spring-boot:run
    ```
-3. The backend will start on `http://localhost:8080` in local Maven mode. Docker Compose exposes it at `http://localhost:8081`.
+3. The backend starts on `http://localhost:8080` in local Maven mode. Docker Compose exposes it at `http://localhost:8081`.
 4. Swagger UI is available at `http://localhost:8080/swagger-ui.html`.
 
 ### Running the Event Service locally
 
-The Event Service is an independent Spring Boot process, not a separate database. It requires the same verified MySQL schema and shared JWT signing secret. In a second terminal, import the same `.env` values, start the main backend first so its idempotent initializer can prepare `ticket_inventory`, and then start the Event Service:
-
-```powershell
-Get-Content .env | ForEach-Object {
-  if ($_ -match '^\s*([^#=]+?)\s*=\s*(.*)$') {
-    [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim().Trim('"').Trim("'"), 'Process')
-  }
-}
-```
+The Event Service is an independent Spring Boot process, not a separate database. It requires the same verified MySQL schema and shared JWT signing secret. In a second terminal, import the same `.env` values, start the main backend first so its idempotent initializer can prepare `ticket_inventory`, and then run:
 
 ```powershell
 mvn -f event-service\pom.xml spring-boot:run
@@ -95,39 +121,38 @@ It listens at `http://localhost:8082`. Event and ticket endpoints keep their exi
 ### Frontend Setup
 
 1. Navigate to the frontend directory:
+
    ```bash
    cd frontend
    ```
 2. Install dependencies:
+
    ```bash
    npm install
    ```
 3. Start the development server:
+
    ```bash
    npm run dev
    ```
-4. The React application will be available at `http://localhost:5173`. During Vite development, the main backend defaults to `http://localhost:8080`; production builds retain `http://localhost:8081` for the Compose host mapping. Event and ticket calls use `VITE_EVENT_API_BASE_URL` (default `http://localhost:8082`):
-   ```powershell
-   npm run dev
-   ```
-   If overriding either URL, set `VITE_API_BASE_URL` or `VITE_EVENT_API_BASE_URL` in the frontend process environment before starting Vite.
+4. The React application is available at `http://localhost:5173`. During Vite development, the main backend defaults to `http://localhost:8080`; production builds retain `http://localhost:8081` for the Compose host mapping. Event and ticket calls use `VITE_EVENT_API_BASE_URL` (default `http://localhost:8082`). If overriding either URL, set `VITE_API_BASE_URL` or `VITE_EVENT_API_BASE_URL` in the frontend process environment before starting Vite.
 
-## 🤖 AI Assistant Setup
+## AI Assistant Setup
 
-The EventEase Assistant is powered by Spring AI. It uses context-aware tool calling to fetch live data directly from the Spring Boot backend without hallucinating.
+The EventEase Assistant is powered by Spring AI and uses context-aware tool calling to fetch live data from the backend.
 
-1. Set `AI_ENABLED=true` and ensure the `OPENAI_API_KEY` environment variable is exported before running the backend.
-   - Example (Windows PowerShell): `$env:OPENAI_API_KEY="sk-..."`
-   - Example (Bash): `export OPENAI_API_KEY="sk-..."`
-2. The AI assistant widget is accessible from any page on the frontend once logged in.
-3. It can search for events, check ticket availability, and query your authenticated booking history!
+1. Set `AI_ENABLED=true` and export `OPENAI_API_KEY` before running the backend.
+   - PowerShell: `$env:OPENAI_API_KEY="your-key"`
+   - Bash: `export OPENAI_API_KEY="your-key"`
+2. The assistant widget is accessible from the frontend once logged in.
+3. It can search for events, check ticket availability, and query authenticated booking history.
 
-## 📸 Screenshots
+## Screenshots
 
-> Placeholder for future screenshots of the EventEase frontend and dashboard.
+_Add current screenshots of the customer experience and admin dashboard here._
 
-## 🧪 Testing
+## Testing
 
-- **Backend Tests:** Run `mvn test` in the root directory.
-- **Event Service Tests:** Run `mvn -f event-service\pom.xml test`.
-- **Frontend Build:** Run `npm run build` inside the `/frontend` directory to verify TypeScript compilation.
+- **Backend tests:** `mvn test` in the root directory.
+- **Event Service tests:** `mvn -f event-service\pom.xml test`.
+- **Frontend build:** `npm run build` inside `/frontend`.
