@@ -1,0 +1,14 @@
+{$DOMAIN} {
+	@eventApi path /api/v1/events /api/v1/events/* /api/v1/ticket-types/*
+	handle @eventApi {
+		reverse_proxy event-service:8082
+	}
+
+	handle /api/* {
+		reverse_proxy eventease-app:8080
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}

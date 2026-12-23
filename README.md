@@ -147,6 +147,45 @@ The EventEase Assistant is powered by Spring AI and uses context-aware tool call
 2. The assistant widget is accessible from the frontend once logged in.
 3. It can search for events, check ticket availability, and query authenticated booking history.
 
+## Free self-hosted deployment
+
+The frontend alone can be hosted on a static site provider, but bookings and event data require the backend services and database. One possible $0 hosting route for the complete app is an Oracle Cloud Always Free Ampere VM, subject to account eligibility and capacity, plus a free DuckDNS hostname. Free-tier availability and terms can change; account verification may be required. The app's AI assistant is disabled by default, and payment handling is currently mocked.
+
+The production Compose overlay serves the frontend and APIs through Caddy, which obtains HTTPS certificates automatically. Only ports 80 and 443 are published; MySQL, Redis, Kafka, and the application containers remain private to the Compose network.
+
+Push these deployment changes to your Git remote before cloning the project onto the VM. Install Docker Compose plugin 2.24 or newer because the production overlay uses the `!reset` merge tag.
+
+1. Create an eligible Always Free Ampere VM and install Docker Engine with the Compose plugin.
+2. Assign the VM a public IP. Create a free DuckDNS hostname pointing to that IP, then allow inbound TCP ports 80 and 443 in both the cloud firewall/security list and the VM firewall. Keep SSH restricted to your own IP.
+3. Clone this repository onto the VM, then create a private environment file:
+
+   ```bash
+   cp .env.example .env
+   nano .env
+   ```
+
+   Set `DB_PASSWORD` to a new strong password, `JWT_SECRET` to a unique random secret of at least 32 bytes, `ADMIN_INITIAL_PASSWORD` to a strong one-time password for the initial `admin@eventease.com` account, and `DOMAIN` to your DuckDNS hostname. Do not commit or share `.env`. Leave `AI_ENABLED=false` unless you have configured a paid OpenAI API key.
+4. Start the production stack:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.production.yml up --build -d
+   ```
+
+5. After the first successful backend startup, remove `ADMIN_INITIAL_PASSWORD` from `.env` and recreate the backend container so the secret is no longer retained in its container environment. The admin account remains in the database:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --force-recreate eventease-app
+   ```
+
+   Wait for the services to become healthy, then open `https://YOUR-HOSTNAME`. Check startup with:
+
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.production.yml ps
+   docker compose -f docker-compose.yml -f docker-compose.production.yml logs -f caddy
+   ```
+
+Use an ARM-capable VM image and confirm the free-tier quota before provisioning. A VM is self-managed: update the OS and images, keep backups, and monitor available disk and memory. For a public production service, replace the development-oriented database defaults and review the application's security and payment configuration before accepting real users.
+
 ## Screenshots
 
 _Add current screenshots of the customer experience and admin dashboard here._

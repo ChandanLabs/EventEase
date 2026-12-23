@@ -1,0 +1,49 @@
+services:
+  mysql-db:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  zookeeper:
+    ports: !reset []
+
+  kafka:
+    ports: !reset []
+
+  eventease-app:
+    ports: !reset []
+
+  event-service:
+    ports: !reset []
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to the public hostname}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_started
+      eventease-app:
+        condition: service_healthy
+      event-service:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:
