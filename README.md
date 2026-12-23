@@ -147,44 +147,70 @@ The EventEase Assistant is powered by Spring AI and uses context-aware tool call
 2. The assistant widget is accessible from the frontend once logged in.
 3. It can search for events, check ticket availability, and query authenticated booking history.
 
-## Free self-hosted deployment
+## Publish the frontend with GitHub Pages
 
-The frontend alone can be hosted on a static site provider, but bookings and event data require the backend services and database. One possible $0 hosting route for the complete app is an Oracle Cloud Always Free Ampere VM, subject to account eligibility and capacity, plus a free DuckDNS hostname. Free-tier availability and terms can change; account verification may be required. The app's AI assistant is disabled by default, and payment handling is currently mocked.
+The frontend can be published at `https://<github-username>.github.io/EventEase/` using the included GitHub Actions workflow. In the repository's **Settings → Pages**, choose **GitHub Actions** as the source. Push to `master` or `feature/live-deployment` to build and deploy. GitHub Pages serves only the frontend; backend-powered features need the full app running separately.
 
-The production Compose overlay serves the frontend and APIs through Caddy, which obtains HTTPS certificates automatically. Only ports 80 and 443 are published; MySQL, Redis, Kafka, and the application containers remain private to the Compose network.
+## Run the full app from a laptop with a free Cloudflare Quick Tunnel
 
-Push these deployment changes to your Git remote before cloning the project onto the VM. Install Docker Compose plugin 2.24 or newer because the production overlay uses the `!reset` merge tag.
+This setup runs the complete app on a laptop and gives it a temporary public HTTPS link. It requires Docker Desktop (Windows/macOS) or Docker Engine and Compose (Linux), plus an internet connection. It does not require a cloud server, domain, Cloudflare account, or credit card. The laptop must stay on and connected; the `trycloudflare.com` address can change whenever the tunnel restarts. This is for demos, not guaranteed always-on production hosting. AI is disabled by default and payments are mocked.
 
-1. Create an eligible Always Free Ampere VM and install Docker Engine with the Compose plugin.
-2. Assign the VM a public IP. Create a free DuckDNS hostname pointing to that IP, then allow inbound TCP ports 80 and 443 in both the cloud firewall/security list and the VM firewall. Keep SSH restricted to your own IP.
-3. Clone this repository onto the VM, then create a private environment file:
+1. Install and start Docker Desktop (or Docker Engine on Linux). From the repository root, verify:
+
+   ```bash
+   docker --version
+   docker compose version
+   ```
+
+   Docker Compose must be version 2.24 or newer for the `!reset` tag used by the tunnel overlay.
+
+2. Create a private environment file. On Windows PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+   On macOS/Linux:
 
    ```bash
    cp .env.example .env
-   nano .env
    ```
 
-   Set `DB_PASSWORD` to a new strong password, `JWT_SECRET` to a unique random secret of at least 32 bytes, `ADMIN_INITIAL_PASSWORD` to a strong one-time password for the initial `admin@eventease.com` account, and `DOMAIN` to your DuckDNS hostname. Do not commit or share `.env`. Leave `AI_ENABLED=false` unless you have configured a paid OpenAI API key.
-4. Start the production stack:
+   Set strong, unique values for `DB_PASSWORD`, `JWT_SECRET` (at least 32 bytes), and `ADMIN_INITIAL_PASSWORD`. Leave `AI_ENABLED=false`, `OPENAI_API_KEY=` blank, and do not change `VITE_*`, `DOMAIN`, or the local service-address values. Compose supplies the internal container addresses. Never commit or share `.env`.
+
+3. From the repository root, build and start the stack:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.production.yml up --build -d
+   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up --build -d
    ```
 
-5. After the first successful backend startup, remove `ADMIN_INITIAL_PASSWORD` from `.env` and recreate the backend container so the secret is no longer retained in its container environment. The admin account remains in the database:
+   The overlay removes host-published ports from the database, Redis, Kafka, and Java services. Only the Cloudflare tunnel accepts public traffic.
+
+4. Get the public URL:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.production.yml up -d --force-recreate eventease-app
+   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml ps
+   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml logs -f cloudflared
    ```
 
-   Wait for the services to become healthy, then open `https://YOUR-HOSTNAME`. Check startup with:
+   Open the `https://...trycloudflare.com` address shown in the `cloudflared` logs. Press `Ctrl+C` to stop viewing logs; the containers keep running.
+
+5. Sign in as `admin@eventease.com` with the one-time `ADMIN_INITIAL_PASSWORD`. Create venues, events, and ticket types. Then remove the password from `.env` (leave `ADMIN_INITIAL_PASSWORD=` blank) and recreate the backend:
 
    ```bash
-   docker compose -f docker-compose.yml -f docker-compose.production.yml ps
-   docker compose -f docker-compose.yml -f docker-compose.production.yml logs -f caddy
+   docker compose -f docker-compose.yml -f docker-compose.tunnel.yml up -d --force-recreate eventease-app
    ```
 
-Use an ARM-capable VM image and confirm the free-tier quota before provisioning. A VM is self-managed: update the OS and images, keep backups, and monitor available disk and memory. For a public production service, replace the development-oriented database defaults and review the application's security and payment configuration before accepting real users.
+   The admin remains in the database; the seeder does not reset an existing admin password.
+
+Stop the app while keeping its database with:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.tunnel.yml down
+```
+
+Do not add `-v` unless you intend to delete saved database data. If the laptop sleeps, shuts down, loses internet, or Docker stops, the site becomes unavailable. On restart, find the current tunnel address in the `cloudflared` logs. Do not use the mocked payment feature for real transactions.
 
 ## Screenshots
 

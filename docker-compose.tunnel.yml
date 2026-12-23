@@ -1,0 +1,45 @@
+services:
+  mysql-db:
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  zookeeper:
+    ports: !reset []
+
+  kafka:
+    ports: !reset []
+
+  eventease-app:
+    ports: !reset []
+
+  event-service:
+    ports: !reset []
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      eventease-app:
+        condition: service_healthy
+      event-service:
+        condition: service_healthy
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --url http://caddy:80
+    depends_on:
+      caddy:
+        condition: service_started
